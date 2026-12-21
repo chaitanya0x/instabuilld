@@ -1,0 +1,157 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'heychaitanya.1@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidSafeUrl(url, maxLen) {
+      return url is string &&
+        url.size() <= maxLen &&
+        (
+          url == '' ||
+          url.matches('^https?://.*') ||
+          url.matches('^/(src/assets|assets|api/uploads)/[a-zA-Z0-9_./\\-]+$') ||
+          url.matches('^data:image/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$')
+        ) &&
+        !url.matches('.*\\.\\..*');
+    }
+
+    function isValidExternalLink(url, maxLen) {
+      return url is string &&
+        url.size() <= maxLen &&
+        (url == '' || url.matches('^https?://.*'));
+    }
+
+    // --- Entity Validation Blueprints (kept in sync with firebase-blueprint.json) ---
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'description', 'clientName', 'category',
+          'date', 'thumbnailUrl', 'mediaUrls', 'videoUrl',
+          'websiteUrl', 'reelUrl', 'featured', 'isPublic',
+          'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'description', 'clientName', 'category',
+          'date', 'thumbnailUrl', 'mediaUrls', 'videoUrl',
+          'websiteUrl', 'reelUrl', 'featured', 'isPublic',
+          'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 800 &&
+        data.clientName is string && data.clientName.size() <= 100 &&
+        data.category is string &&
+        data.category in ['Reels', 'Websites', 'Branding', 'Advertisement', 'Restaurant', 'Product'] &&
+        data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        isValidSafeUrl(data.thumbnailUrl, 450000) &&
+        data.mediaUrls is list && data.mediaUrls.size() <= 1 &&
+        (data.mediaUrls.size() == 0 || isValidSafeUrl(data.mediaUrls[0], 450000)) &&
+        isValidSafeUrl(data.videoUrl, 500) &&
+        isValidExternalLink(data.websiteUrl, 500) &&
+        isValidExternalLink(data.reelUrl, 500) &&
+        data.featured is bool &&
+        data.isPublic is bool &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProjectsMeta(data) {
+      return data.keys().hasAll(['initialized', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['initialized', 'updatedBy', 'updatedAt']) &&
+        data.initialized is bool &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Public Portfolio Projects (Permanent Cloud Storage) ---
+    match /projects/{projectId} {
+      // Public non-PII portfolio items visible to everyone with the link
+      allow get: if isValidId(projectId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+
+      // Only verified admin may create, update, or permanently delete projects
+      allow create: if isAdmin() &&
+        isValidId(projectId) &&
+        incoming().id == projectId &&
+        incoming().isPublic == true &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isValidProject(incoming());
+
+      allow update: if isAdmin() &&
+        isValidId(projectId) &&
+        isValidProject(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().isPublic == existing().isPublic &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'description', 'clientName', 'category',
+          'date', 'thumbnailUrl', 'mediaUrls', 'videoUrl',
+          'websiteUrl', 'reelUrl', 'featured', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(projectId);
+    }
+
+    // --- Sentinel Meta Document ---
+    match /meta/{metaId} {
+      allow get: if metaId == 'projectsState';
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        metaId == 'projectsState' &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        isValidProjectsMeta(incoming());
+      allow delete: if false;
+    }
+
+    // --- Console-Managed Admin Allowlist ---
+    match /admins/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    // --- Connection Probe Document ---
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, create, update, delete: if false;
+    }
+  }
+}

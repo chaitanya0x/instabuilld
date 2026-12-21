@@ -1,0 +1,173 @@
+{
+  "entities": {
+    "Project": {
+      "title": "Project",
+      "description": "Public portfolio project (Instagram Reel or Business Website) stored permanently in Firestore.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique project document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display title of the project.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "description": "Short project summary.",
+          "minLength": 1,
+          "maxLength": 800
+        },
+        "clientName": {
+          "type": "string",
+          "description": "Optional client or brand name.",
+          "maxLength": 100
+        },
+        "category": {
+          "type": "string",
+          "description": "Portfolio category.",
+          "enum": [
+            "Reels",
+            "Websites",
+            "Branding",
+            "Advertisement",
+            "Restaurant",
+            "Product"
+          ]
+        },
+        "date": {
+          "type": "string",
+          "description": "Project date in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "description": "Preview image URL or compressed raster base64 data URL (JPEG/PNG/WebP/GIF only, never SVG).",
+          "maxLength": 450000
+        },
+        "mediaUrls": {
+          "type": "array",
+          "description": "Bounded preview image array (max 1 entry, mirroring thumbnailUrl)."
+        },
+        "videoUrl": {
+          "type": "string",
+          "description": "Optional video URL.",
+          "maxLength": 500
+        },
+        "websiteUrl": {
+          "type": "string",
+          "description": "Optional live website URL.",
+          "maxLength": 500
+        },
+        "reelUrl": {
+          "type": "string",
+          "description": "Optional Instagram Reel URL.",
+          "maxLength": 500
+        },
+        "featured": {
+          "type": "boolean",
+          "description": "Whether the project is pinned as featured."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Visibility marker enabling secure public list queries on portfolio items."
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "UID of the verified admin who created this project.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the project was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the project was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "clientName",
+        "category",
+        "date",
+        "thumbnailUrl",
+        "mediaUrls",
+        "videoUrl",
+        "websiteUrl",
+        "reelUrl",
+        "featured",
+        "isPublic",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProjectsMeta": {
+      "title": "ProjectsMeta",
+      "description": "Single sentinel document tracking whether Firestore holds the authoritative project list.",
+      "type": "object",
+      "properties": {
+        "initialized": {
+          "type": "boolean",
+          "description": "True once the admin has saved, imported, or managed projects in Firestore."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID of the verified admin who updated the sentinel.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["initialized", "updatedBy", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Read-only admin role marker managed outside client SDKs.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Publicly readable portfolio projects; writable only by verified admin."
+    },
+    "/meta/{metaId}": {
+      "schema": { "$ref": "#/entities/ProjectsMeta" },
+      "description": "Sentinel state document (/meta/projectsState) marking Firestore as authoritative."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Server/console-managed admin allowlist."
+    }
+  }
+}

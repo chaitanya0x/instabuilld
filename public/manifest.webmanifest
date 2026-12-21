@@ -1,0 +1,60 @@
+{
+  "id": "/",
+  "name": "Instant Cuts — Reels & Websites",
+  "short_name": "InstantCuts",
+  "description": "Cinematic Instagram reels, commercial video edits, and fast business websites by Instant Cuts.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#050507",
+  "background_color": "#050507",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Admin Portal Login",
+      "short_name": "Admin Login",
+      "description": "Sign in to manage projects, pricing, and customer requests.",
+      "url": "/admin",
+      "icons": [
+        {
+          "src": "/pwa-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Customer Requests",
+      "short_name": "Requests",
+      "description": "Sign in to review customer enquiries and project requests.",
+      "url": "/admin?tab=inquiries",
+      "icons": [
+        {
+          "src": "/pwa-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}
