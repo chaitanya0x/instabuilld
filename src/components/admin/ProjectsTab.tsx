@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  browserPopupRedirectResolver,
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   CheckCircle2,
   Cloud,
+  ExternalLink,
   Film,
   Globe,
   ImagePlus,
@@ -105,8 +114,12 @@ export function ProjectsTab({
   onNotify,
 }: ProjectsTabProps) {
   const [cloudUser, setCloudUser] = useState<User | null>(() => auth.currentUser);
-  const [cloudAuthReady, setCloudAuthReady] = useState(false);
   const [cloudConnecting, setCloudConnecting] = useState(false);
+  const [cloudError, setCloudError] = useState<{
+    message: string;
+    code?: string;
+    showRedirectFallback?: boolean;
+  } | null>(null);
   const [importingStarters, setImportingStarters] = useState(false);
 
   const [reelDraft, setReelDraft] = useState<BoxDraft>(emptyReelDraft);
@@ -127,33 +140,176 @@ export function ProjectsTab({
   const cloudCardRef = useRef<HTMLDivElement | null>(null);
 
   const isCloudOwner = isOwnerAdminUser(cloudUser);
+  const isInIframe = (() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.top !== window.self;
+    } catch {
+      return true;
+    }
+  })();
+
+  const formatAuthError = (
+    err: unknown,
+  ): { message: string; code?: string; showRedirectFallback: boolean } => {
+    const code =
+      err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
+        ? err.code
+        : undefined;
+    const hostname = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+
+    switch (code) {
+      case 'auth/popup-blocked':
+        return {
+          code,
+          showRedirectFallback: true,
+          message:
+            'Your browser blocked the Google sign-in popup. Allow popups for this site and tap Connect Google again, or use Sign In Without Popup below.',
+        };
+      case 'auth/popup-closed-by-user':
+        return {
+          code,
+          showRedirectFallback: true,
+          message:
+            'The Google sign-in window closed before finishing. Tap Connect Google to try again, or try Sign In Without Popup below.',
+        };
+      case 'auth/cancelled-popup-request':
+        return {
+          code,
+          showRedirectFallback: true,
+          message:
+            'A sign-in window was already interrupted. Tap Connect Google once to try again.',
+        };
+      case 'auth/unauthorized-domain':
+        return {
+          code,
+          showRedirectFallback: false,
+          message: `Google sign-in is not yet allowed on "${hostname}". Open your authorized preview link or add "${hostname}" under Firebase Console → Authentication → Settings → Authorized domains.`,
+        };
+      case 'auth/operation-not-allowed':
+        return {
+          code,
+          showRedirectFallback: false,
+          message:
+            'Google Sign-In is disabled in Firebase Console. Enable Google under Authentication → Sign-in method.',
+        };
+      case 'auth/network-request-failed':
+        return {
+          code,
+          showRedirectFallback: false,
+          message: 'Network error while contacting Google. Check your connection and try again.',
+        };
+      case 'auth/web-storage-unsupported':
+        return {
+          code,
+          showRedirectFallback: false,
+          message:
+            'Your browser is blocking storage needed for Google sign-in. Turn off strict/private blocking or open in Chrome or Safari.',
+        };
+      case 'auth/internal-error':
+        return {
+          code,
+          showRedirectFallback: true,
+          message:
+            'Google sign-in could not complete in this window. Try opening the Admin portal in a new tab or use Sign In Without Popup below.',
+        };
+      default: {
+        const raw = err instanceof Error ? err.message : 'Google sign-in could not complete.';
+        return {
+          code,
+          showRedirectFallback: true,
+          message: code
+            ? `Could not connect Google account (${code}). Please try again or open in a new tab.`
+            : raw,
+        };
+      }
+    }
+  };
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
       setCloudUser(u);
-      setCloudAuthReady(true);
+      if (isOwnerAdminUser(u)) {
+        setCloudError(null);
+      }
     });
+
+    // Only complete redirect-based sign-in when the user explicitly initiated the fallback
+    let pendingRedirect = false;
+    try {
+      pendingRedirect = window.sessionStorage.getItem('ic_pending_google_redirect') === '1';
+      if (pendingRedirect) {
+        window.sessionStorage.removeItem('ic_pending_google_redirect');
+      }
+    } catch {
+      pendingRedirect = false;
+    }
+
+    if (pendingRedirect) {
+      void getRedirectResult(auth, browserPopupRedirectResolver)
+        .then((cred) => {
+          if (!cred?.user) return;
+          if (isOwnerAdminUser(cred.user)) {
+            setCloudError(null);
+            onNotify('Cloud storage connected. Every project you publish now stays live forever.');
+          } else {
+            setCloudError({
+              message: `You signed in as ${cred.user.email || 'another account'}. Please switch to ${BOOTSTRAPPED_ADMIN_EMAIL} to publish permanently.`,
+              showRedirectFallback: false,
+            });
+          }
+        })
+        .catch((err) => {
+          const formatted = formatAuthError(err);
+          setCloudError(formatted);
+          onNotify(formatted.message, true);
+        });
+    }
+
     return unsub;
-  }, []);
+  }, [onNotify]);
 
   const connectCloudOwner = async () => {
+    setCloudError(null);
     setCloudConnecting(true);
     try {
-      const cred = await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
       if (!isOwnerAdminUser(cred.user)) {
-        onNotify(
-          `Please sign in with your owner Google account (${BOOTSTRAPPED_ADMIN_EMAIL}) to publish projects permanently.`,
-          true,
-        );
+        const msg = `Please sign in with your owner Google account (${BOOTSTRAPPED_ADMIN_EMAIL}) to publish projects permanently.`;
+        setCloudError({ message: msg, showRedirectFallback: false });
+        onNotify(msg, true);
         return;
       }
+      setCloudError(null);
       onNotify('Cloud storage connected. Every project you publish now stays live forever.');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google sign-in was cancelled.';
-      if (!msg.includes('popup-closed-by-user')) {
-        onNotify('Could not connect Google account. Please try again.', true);
-      }
+      const formatted = formatAuthError(err);
+      setCloudError(formatted);
+      onNotify(formatted.message, true);
     } finally {
+      setCloudConnecting(false);
+    }
+  };
+
+  const connectCloudViaRedirect = async () => {
+    setCloudError(null);
+    setCloudConnecting(true);
+    try {
+      try {
+        window.sessionStorage.setItem('ic_pending_google_redirect', '1');
+      } catch {
+        // Ignore restricted storage
+      }
+      await signInWithRedirect(auth, googleProvider, browserPopupRedirectResolver);
+    } catch (err) {
+      try {
+        window.sessionStorage.removeItem('ic_pending_google_redirect');
+      } catch {
+        // Ignore restricted storage
+      }
+      const formatted = formatAuthError(err);
+      setCloudError(formatted);
+      onNotify(formatted.message, true);
       setCloudConnecting(false);
     }
   };
@@ -388,72 +544,111 @@ export function ProjectsTab({
       {/* Permanent Cloud Storage Connection Card */}
       <div
         ref={cloudCardRef}
-        className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-5 ${
+        className={`rounded-2xl border p-5 ${
           isCloudOwner
             ? 'border-emerald-400/35 bg-emerald-950/20'
             : 'border-amber-400/40 bg-amber-950/20'
         }`}
       >
-        <div className="flex items-start gap-3">
-          {isCloudOwner ? (
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" aria-hidden="true" />
-          ) : (
-            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" aria-hidden="true" />
-          )}
-          <div>
-            <p className="text-sm font-semibold text-white">
-              {isCloudOwner
-                ? 'Permanent Cloud Storage Active'
-                : cloudUser
-                  ? 'Wrong Google Account Connected'
-                  : 'Connect Google to Save Projects Forever'}
-            </p>
-            <p className="mt-0.5 text-xs text-zinc-300">
-              {isCloudOwner
-                ? `Signed in as ${cloudUser?.email}. Every upload, edit, and preview image stays permanently live on the home page for everyone with the link.`
-                : cloudUser
-                  ? `You signed in as ${cloudUser.email}. Please switch to ${BOOTSTRAPPED_ADMIN_EMAIL} to publish permanently.`
-                  : `Verify once with your owner Google account (${BOOTSTRAPPED_ADMIN_EMAIL}) to lock permanent cloud publishing. Visitors see your projects automatically with no login needed.`}
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            {isCloudOwner ? (
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" aria-hidden="true" />
+            ) : (
+              <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" aria-hidden="true" />
+            )}
+            <div>
+              <p className="text-sm font-semibold text-white">
+                {isCloudOwner
+                  ? 'Permanent Cloud Storage Active'
+                  : cloudUser
+                    ? 'Wrong Google Account Connected'
+                    : 'Connect Google to Save Projects Forever'}
+              </p>
+              <p className="mt-0.5 text-xs text-zinc-300">
+                {isCloudOwner
+                  ? `Signed in as ${cloudUser?.email}. Every upload, edit, and preview image stays permanently live on the home page for everyone with the link.`
+                  : cloudUser
+                    ? `You signed in as ${cloudUser.email || 'another account'}${
+                        !cloudUser.emailVerified ? ' (unverified email)' : ''
+                      }. Please switch to ${BOOTSTRAPPED_ADMIN_EMAIL} to publish permanently.`
+                    : `Verify once with your owner Google account (${BOOTSTRAPPED_ADMIN_EMAIL}) to lock permanent cloud publishing. Visitors see your projects automatically with no login needed.`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {isCloudOwner && !cloudInitialized && starterProjects.length > 0 && (
+              <button
+                type="button"
+                disabled={importingStarters}
+                onClick={() => void handleImportStarters()}
+                className="btn-cyan-interactive inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-60"
+              >
+                <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+                {importingStarters ? 'Saving...' : `Save ${starterProjects.length} Existing Projects`}
+              </button>
+            )}
+            {!isCloudOwner ? (
+              <button
+                type="button"
+                disabled={cloudConnecting}
+                onClick={() => void connectCloudOwner()}
+                className="btn-amber-interactive inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-60"
+              >
+                <Cloud className="h-4 w-4" aria-hidden="true" />
+                {cloudConnecting
+                  ? 'Connecting...'
+                  : cloudUser
+                    ? 'Switch Google Account'
+                    : 'Connect Google'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void signOut(auth)}
+                className="cursor-pointer rounded-xl border border-white/15 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                Disconnect Cloud
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {isCloudOwner && !cloudInitialized && starterProjects.length > 0 && (
-            <button
-              type="button"
-              disabled={importingStarters}
-              onClick={() => void handleImportStarters()}
-              className="btn-cyan-interactive inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-60"
-            >
-              <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
-              {importingStarters ? 'Saving...' : `Save ${starterProjects.length} Existing Projects`}
-            </button>
-          )}
-          {!isCloudOwner ? (
-            <button
-              type="button"
-              disabled={cloudConnecting || !cloudAuthReady}
-              onClick={() => void connectCloudOwner()}
-              className="btn-amber-interactive inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-60"
-            >
-              <Cloud className="h-4 w-4" aria-hidden="true" />
-              {cloudConnecting
-                ? 'Connecting...'
-                : cloudUser
-                  ? 'Switch Google Account'
-                  : 'Connect Google'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void signOut(auth)}
-              className="cursor-pointer rounded-xl border border-white/15 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
-            >
-              Disconnect Cloud
-            </button>
-          )}
-        </div>
+        {!isCloudOwner && cloudError && (
+          <div
+            role="alert"
+            className="mt-4 rounded-xl border border-red-400/35 bg-red-950/35 p-3.5 text-xs text-red-100"
+          >
+            <p className="font-medium leading-relaxed">{cloudError.message}</p>
+            {cloudError.code && (
+              <p className="mt-1 text-[11px] text-red-200/80">Code: {cloudError.code}</p>
+            )}
+            <div className="mt-3 flex flex-wrap items-center gap-2.5">
+              {cloudError.showRedirectFallback && !isInIframe && (
+                <button
+                  type="button"
+                  disabled={cloudConnecting}
+                  onClick={() => void connectCloudViaRedirect()}
+                  className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300/40 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-500/30 disabled:opacity-60"
+                >
+                  Sign In Without Popup
+                </button>
+              )}
+              {isInIframe && (
+                <a
+                  href={typeof window !== 'undefined' ? window.location.href : '/admin?tab=projects'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-amber-300/40 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-500/30"
+                >
+                  Open Admin in New Tab
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Two Separate Upload Boxes */}
