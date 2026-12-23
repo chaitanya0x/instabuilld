@@ -646,6 +646,9 @@ export function AdminPortal({
               >
                 {authSubmitting ? 'Verifying...' : 'Sign In to Admin Portal'}
               </button>
+              <p className="text-center text-[11px] text-zinc-400">
+                You will stay logged in on this device until you tap <strong className="text-zinc-200">Lock &amp; Logout</strong>.
+              </p>
             </form>
           )}
 

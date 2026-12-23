@@ -7,5 +7,7 @@ coverage/
 .env*
 !.env.example
 data/auth.json
+data/session-secret.key
+data/sessions.json
 data/vapid.json
 data/push-subscriptions.json

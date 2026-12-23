@@ -13,6 +13,7 @@ import type {
 } from '../src/types.ts';
 import type { StoredCmsData } from './defaultData.ts';
 import {
+  DATA_DIR,
   UPLOADS_DIR,
   computeAnalytics,
   getMonthKey,
@@ -39,15 +40,92 @@ import {
 
 const isVercel = Boolean(process.env.VERCEL);
 
-// Session signing secret: process.env.SESSION_SECRET or ephemeral CSPRNG fallback
-const SESSION_SECRET =
-  process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : crypto.randomBytes(32).toString('hex');
+const SESSION_SECRET_FILE = path.resolve(DATA_DIR, 'session-secret.key');
+const SESSIONS_FILE = path.resolve(DATA_DIR, 'sessions.json');
+const MAX_ACTIVE_SESSIONS = 200;
+const MAX_REVOKED_SESSIONS = 500;
 
-const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
-const activeSessions = new Map<string, number>(); // jti -> expiresAt
-const revokedSessions = new Set<string>();
+function ensureDataDir(): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+}
+
+function atomicWritePrivateFile(filePath: string, content: string): void {
+  ensureDataDir();
+  const tmpPath = `${filePath}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  fs.writeFileSync(tmpPath, content, { encoding: 'utf8', mode: 0o600 });
+  fs.renameSync(tmpPath, filePath);
+}
+
+function loadOrCreateSessionSecret(): string {
+  const envSecret = (process.env.SESSION_SECRET || '').trim();
+  if (envSecret.length >= 16) {
+    return envSecret;
+  }
+  try {
+    if (fs.existsSync(SESSION_SECRET_FILE)) {
+      const saved = fs.readFileSync(SESSION_SECRET_FILE, 'utf8').trim();
+      if (saved.length >= 32) {
+        return saved;
+      }
+    }
+  } catch {
+    // Regenerate below if unreadable
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  try {
+    atomicWritePrivateFile(SESSION_SECRET_FILE, generated);
+  } catch {
+    // Fall back to process-local secret if filesystem is read-only
+  }
+  return generated;
+}
+
+// Persistent session signing secret so logins survive server restarts
+const SESSION_SECRET = loadOrCreateSessionSecret();
+
+interface StoredSessionRegistry {
+  active: string[];
+  revoked: string[];
+}
+
+function loadSessionRegistry(): { active: Set<string>; revoked: Set<string> } {
+  try {
+    if (!fs.existsSync(SESSIONS_FILE)) {
+      return { active: new Set(), revoked: new Set() };
+    }
+    const parsed = JSON.parse(
+      fs.readFileSync(SESSIONS_FILE, 'utf8'),
+    ) as Partial<StoredSessionRegistry>;
+    const active = Array.isArray(parsed.active)
+      ? parsed.active.filter((x): x is string => typeof x === 'string')
+      : [];
+    const revoked = Array.isArray(parsed.revoked)
+      ? parsed.revoked.filter((x): x is string => typeof x === 'string')
+      : [];
+    return { active: new Set(active), revoked: new Set(revoked) };
+  } catch {
+    return { active: new Set(), revoked: new Set() };
+  }
+}
+
+const initialRegistry = loadSessionRegistry();
+const activeSessions = initialRegistry.active;
+const revokedSessions = initialRegistry.revoked;
+
+function persistSessionRegistry(): void {
+  const activeArr = Array.from(activeSessions).slice(-MAX_ACTIVE_SESSIONS);
+  const revokedArr = Array.from(revokedSessions).slice(-MAX_REVOKED_SESSIONS);
+  try {
+    atomicWritePrivateFile(
+      SESSIONS_FILE,
+      JSON.stringify({ active: activeArr, revoked: revokedArr }),
+    );
+  } catch {
+    // Best-effort persistence on read-only environments
+  }
+}
 
 const VALID_CATEGORIES = new Set<ProjectCategory>([
   'Reels',
@@ -154,18 +232,21 @@ function getAuthState(): {
 }
 
 function signSessionToken(): string {
-  const jti = crypto.randomBytes(18).toString('hex');
-  const exp = Date.now() + SESSION_TTL_MS;
-  const payload = Buffer.from(JSON.stringify({ jti, exp }), 'utf8').toString('base64url');
+  const jti = crypto.randomBytes(20).toString('hex');
+  const iat = Date.now();
+  const payload = Buffer.from(JSON.stringify({ jti, iat, persistent: true }), 'utf8').toString(
+    'base64url',
+  );
   const sig = crypto
     .createHmac('sha256', SESSION_SECRET)
     .update(payload)
     .digest('base64url');
-  activeSessions.set(jti, exp);
+  activeSessions.add(jti);
+  persistSessionRegistry();
   return `${payload}.${sig}`;
 }
 
-function verifySessionToken(token: string): { jti: string; exp: number } | null {
+function verifySessionToken(token: string): { jti: string; iat: number } | null {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [payload, sig] = parts;
@@ -182,25 +263,24 @@ function verifySessionToken(token: string): { jti: string; exp: number } | null 
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
       jti?: unknown;
+      iat?: unknown;
       exp?: unknown;
+      persistent?: unknown;
     };
-    if (typeof parsed.jti !== 'string' || typeof parsed.exp !== 'number') {
+    if (typeof parsed.jti !== 'string') {
       return null;
     }
-    if (parsed.exp < Date.now() || revokedSessions.has(parsed.jti)) {
+    if (revokedSessions.has(parsed.jti)) {
       activeSessions.delete(parsed.jti);
       return null;
     }
-    // On single-process servers enforce in-memory active session registry;
-    // on Vercel serverless accept validly signed, non-expired, non-revoked tokens.
-    if (!isVercel) {
-      const storedExp = activeSessions.get(parsed.jti);
-      if (!storedExp || storedExp < Date.now()) {
-        activeSessions.delete(parsed.jti);
-        return null;
-      }
+    // Sessions stay valid forever until manual logout or password reset.
+    // On single-process servers enforce the persisted active session registry.
+    if (!isVercel && !activeSessions.has(parsed.jti)) {
+      return null;
     }
-    return { jti: parsed.jti, exp: parsed.exp };
+    const iat = typeof parsed.iat === 'number' ? parsed.iat : 0;
+    return { jti: parsed.jti, iat };
   } catch {
     return null;
   }
@@ -235,7 +315,7 @@ function requireAdmin(req: Request, res: Response, next: NextFunction): void {
   const token = authHeader.slice('Bearer '.length).trim();
   const session = verifySessionToken(token);
   if (!session) {
-    res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+    res.status(401).json({ error: 'Signed out or invalid session. Please sign in again.' });
     return;
   }
   next();
@@ -576,10 +656,11 @@ export function createApiApp(): express.Express {
 
     saveStoredAuth(newPassword, { updatedByReset: true });
     // Revoke all previously issued sessions; require fresh sign-in with the new password
-    for (const jti of activeSessions.keys()) {
+    for (const jti of activeSessions) {
       revokedSessions.add(jti);
     }
     activeSessions.clear();
+    persistSessionRegistry();
 
     res.json({ ok: true, message: 'Password reset successfully. Please sign in with your new password.' });
   });
@@ -590,6 +671,7 @@ export function createApiApp(): express.Express {
     if (session) {
       activeSessions.delete(session.jti);
       revokedSessions.add(session.jti);
+      persistSessionRegistry();
     }
     res.json({ ok: true });
   });

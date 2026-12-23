@@ -31,6 +31,18 @@ function readAdminTabFromUrl(): 'overview' | 'projects' | 'inquiries' | undefine
   return undefined;
 }
 
+const ADMIN_SESSION_STORAGE_KEY = 'ic_admin_session_token';
+
+function readStoredAdminToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const saved = window.localStorage.getItem(ADMIN_SESSION_STORAGE_KEY);
+    return saved && saved.trim().length > 0 ? saved.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [pathname, setPathname] = useState<string>(() =>
     typeof window !== 'undefined' ? window.location.pathname : '/',
@@ -41,8 +53,21 @@ export default function App() {
   const [loadError, setLoadError] = useState('');
   const [activeProject, setActiveProject] = useState<ProjectItem | null>(null);
   const [preselectedService, setPreselectedService] = useState<string | undefined>();
-  // In-memory admin session token (never written to localStorage / sessionStorage)
-  const [adminToken, setAdminToken] = useState<string | null>(null);
+  // Persistent server-signed session token kept until manual Lock & Logout
+  const [adminToken, setAdminToken] = useState<string | null>(() => readStoredAdminToken());
+  const handleAdminTokenChange = useCallback((nextToken: string | null) => {
+    setAdminToken(nextToken);
+    if (typeof window === 'undefined') return;
+    try {
+      if (nextToken) {
+        window.localStorage.setItem(ADMIN_SESSION_STORAGE_KEY, nextToken);
+      } else {
+        window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage quota or restricted mode errors
+    }
+  }, []);
   const [startInNewProject, setStartInNewProject] = useState(false);
   const [initialAdminTab, setInitialAdminTab] = useState<'overview' | 'projects' | 'inquiries' | undefined>(() =>
     readAdminTabFromUrl(),
@@ -204,7 +229,7 @@ export default function App() {
       >
         <AdminPortal
           token={adminToken}
-          onTokenChange={setAdminToken}
+          onTokenChange={handleAdminTokenChange}
           siteData={effectiveSiteData}
           onSiteUpdated={setSiteData}
           cloudInitialized={useCloudProjects}
