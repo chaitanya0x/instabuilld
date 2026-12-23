@@ -1,7 +1,6 @@
 import { Instagram, Lock, MessageCircle } from 'lucide-react';
 import type { ContactInfo } from '../types';
 import { buildWhatsAppHref, safeHref } from '../lib/safeUrl';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface FooterProps {
   contact: ContactInfo;
@@ -28,9 +27,6 @@ export function Footer({ contact, onNavigateSection, onOpenAdmin }: FooterProps)
             <p className="mt-2 max-w-xs text-sm text-zinc-400">
               Professional Reels &amp; Business Websites built for modern brands and startups.
             </p>
-            <div className="mt-5 flex flex-wrap items-center gap-3">
-              <PWAInstallButton variant="subtle" label="Install App Shortcut" />
-            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-10 sm:gap-16">

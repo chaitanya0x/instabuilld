@@ -1,0 +1,60 @@
+{
+  "id": "/admin",
+  "name": "Instant Cuts Admin",
+  "short_name": "IC Admin",
+  "description": "Private Instant Cuts mobile app to receive customer order alerts and manage projects, services, and pricing.",
+  "start_url": "/admin?source=app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#090d22",
+  "background_color": "#090d22",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Customer Orders",
+      "short_name": "Orders",
+      "description": "Open incoming customer orders and alerts.",
+      "url": "/admin?tab=inquiries",
+      "icons": [
+        {
+          "src": "/pwa-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Upload Projects",
+      "short_name": "Projects",
+      "description": "Upload or edit reels and website projects.",
+      "url": "/admin?tab=projects",
+      "icons": [
+        {
+          "src": "/pwa-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

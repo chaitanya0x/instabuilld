@@ -9,7 +9,7 @@ interface PWAInstallButtonProps {
 
 export function PWAInstallButton({
   variant = 'compact',
-  label = 'Install App Shortcut',
+  label = 'Install Admin App',
 }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
@@ -41,7 +41,7 @@ export function PWAInstallButton({
         ) : (
           <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         )}
-        <span>{isInstallable ? label : isIOS ? 'Add to Home Screen' : 'Install Shortcut'}</span>
+        <span>{isInstallable ? label : isIOS ? 'Install Admin App (iPhone)' : label}</span>
       </button>
 
       {showGuide && (
@@ -59,10 +59,10 @@ export function PWAInstallButton({
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 id="pwa-guide-title" className="font-display text-lg font-semibold text-white">
-                  Install Instant Cuts Shortcut
+                  Install Instant Cuts Admin App
                 </h3>
                 <p className="mt-1 text-xs text-zinc-400">
-                  Add this website to your home screen or desktop. Your admin login stays required every time you open it.
+                  Add the private <strong className="text-zinc-200">IC Admin</strong> app to your phone home screen for instant customer order alerts. The public website stays separate for customers.
                 </p>
               </div>
               <button
@@ -98,7 +98,7 @@ export function PWAInstallButton({
                     3
                   </span>
                   <span>
-                    Open the shortcut anytime and sign in with your admin password.
+                    Open <strong className="text-white">IC Admin</strong> from your home screen, sign in, and tap <strong className="text-white">Allow Phone Alerts</strong>.
                   </span>
                 </li>
               </ol>
@@ -109,7 +109,7 @@ export function PWAInstallButton({
                     1
                   </span>
                   <span>
-                    Open your browser menu (<strong className="text-white">⋮</strong> on Chrome/Edge).
+                    Open your phone browser menu (<strong className="text-white">⋮</strong> in Chrome or Edge).
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
@@ -125,7 +125,7 @@ export function PWAInstallButton({
                     3
                   </span>
                   <span>
-                    Launch it as a shortcut — the portal login will always stay protected.
+                    Open <strong className="text-white">IC Admin</strong>, sign in, and tap <strong className="text-white">Allow Phone Alerts</strong> to receive instant order notifications.
                   </span>
                 </li>
               </ol>

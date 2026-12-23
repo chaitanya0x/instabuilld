@@ -455,8 +455,8 @@ export function createApiApp(): express.Express {
 
     const businessSuffix = newInquiry.businessName ? ` (${newInquiry.businessName})` : '';
     void sendPushNotification({
-      title: 'New Customer Request — Instant Cuts',
-      body: `${newInquiry.name}${businessSuffix} asked for ${newInquiry.service}`,
+      title: 'New Order — Instant Cuts',
+      body: `${newInquiry.name}${businessSuffix} ordered ${newInquiry.service} • ${newInquiry.phone}`,
       url: '/admin?tab=inquiries',
       tag: newInquiry.id,
       timestamp: Date.now(),

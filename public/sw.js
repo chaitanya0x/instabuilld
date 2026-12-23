@@ -1,6 +1,7 @@
-const CACHE_NAME = 'instant-cuts-shell-v1';
+const CACHE_NAME = 'instant-cuts-admin-shell-v2';
 const SHELL_ASSETS = [
   '/manifest.webmanifest',
+  '/admin-manifest.webmanifest',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/apple-touch-icon.png',
@@ -40,7 +41,7 @@ self.addEventListener('fetch', (event) => {
   // Never cache API requests, uploads, or live admin calls
   if (url.pathname.startsWith('/api/')) return;
 
-  // Always prefer fresh network for HTML navigation so login state stays accurate
+  // Always prefer fresh network for HTML navigation so login state and manifests stay accurate
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request).catch(() => caches.match('/')),
@@ -68,10 +69,10 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'New Customer Request — Instant Cuts',
-    body: 'A customer just sent a new project enquiry.',
+    title: 'New Order — Instant Cuts',
+    body: 'A customer just placed a new order.',
     url: '/admin?tab=inquiries',
-    tag: 'instant-cuts-inquiry',
+    tag: 'instant-cuts-order',
     timestamp: Date.now(),
   };
 
@@ -103,9 +104,11 @@ self.addEventListener('push', (event) => {
       badge: '/pwa-192x192.png',
       tag: payload.tag,
       renotify: true,
+      requireInteraction: true,
       timestamp: payload.timestamp,
       data: { url: payload.url },
-      vibrate: [180, 80, 180],
+      vibrate: [250, 100, 250, 100, 250],
+      actions: [{ action: 'open', title: 'View Order' }],
     }),
   );
 });

@@ -13,6 +13,7 @@ import {
   LogOut,
   Mail,
   MessageSquareQuote,
+  MoreHorizontal,
   Plus,
   Trash2,
   X,
@@ -29,6 +30,7 @@ import type {
   TestimonialItem,
 } from '../../types';
 import { buildWhatsAppHref, formatDisplayDate, formatPrice } from '../../lib/safeUrl';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { MediaFrame } from '../MediaFrame';
 import { PWAInstallButton } from '../PWAInstallButton';
 import { AdminNotificationsPanel } from './AdminNotificationsPanel';
@@ -88,14 +90,17 @@ function playNotificationChime(): void {
 
 const TABS: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'inquiries', label: 'Orders', icon: Inbox },
   { id: 'projects', label: 'Projects', icon: FolderKanban },
-  { id: 'services', label: 'Services', icon: Layers },
   { id: 'pricing', label: 'Pricing', icon: CreditCard },
+  { id: 'services', label: 'Services', icon: Layers },
   { id: 'testimonials', label: 'Testimonials', icon: MessageSquareQuote },
   { id: 'homepage', label: 'Homepage', icon: Home },
-  { id: 'inquiries', label: 'Inquiries', icon: Inbox },
   { id: 'contact', label: 'Contact', icon: Mail },
 ];
+
+const MOBILE_PRIMARY_TABS: AdminTab[] = ['overview', 'inquiries', 'projects', 'pricing'];
+const MOBILE_MORE_TABS: AdminTab[] = ['services', 'testimonials', 'homepage', 'contact'];
 
 export function AdminPortal({
   token,
@@ -126,6 +131,8 @@ export function AdminPortal({
   const [activeTab, setActiveTab] = useState<AdminTab>(
     initialTab ?? (startInNewProject ? 'projects' : 'overview'),
   );
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const isOnline = useOnlineStatus();
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
   const [analytics, setAnalytics] = useState<PublicAnalytics>(siteData.analytics);
   const [inquiryFilter, setInquiryFilter] = useState<'all' | 'pending' | 'completed'>('all');
@@ -298,12 +305,19 @@ export function AdminPortal({
           if (soundEnabled) {
             playNotificationChime();
           }
+          if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+            try {
+              navigator.vibrate([250, 100, 250]);
+            } catch {
+              // Ignore unsupported vibrate errors
+            }
+          }
 
           if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-            const title = 'New Customer Request — Instant Cuts';
+            const title = 'New Order — Instant Cuts';
             const body = `${latest.name}${
               latest.businessName ? ` (${latest.businessName})` : ''
-            } asked for ${latest.service}`;
+            } ordered ${latest.service}`;
             if ('serviceWorker' in navigator) {
               navigator.serviceWorker.ready
                 .then((reg) =>
@@ -312,6 +326,7 @@ export function AdminPortal({
                     icon: '/pwa-192x192.png',
                     badge: '/pwa-192x192.png',
                     tag: latest.id,
+                    requireInteraction: true,
                     data: { url: '/admin?tab=inquiries' },
                   }),
                 )
@@ -636,9 +651,9 @@ export function AdminPortal({
 
           <div className="mt-6 border-t border-white/[0.08] pt-5">
             <p className="mb-2.5 text-center text-xs text-zinc-400">
-              Install a shortcut on your phone or desktop. Login always stays required.
+              Install the private <strong className="text-zinc-200">IC Admin</strong> app on your phone for instant customer order alerts. The public website stays separate for customers.
             </p>
-            <PWAInstallButton variant="button" label="Install Website Shortcut" />
+            <PWAInstallButton variant="button" label="Install Admin App on Phone" />
           </div>
         </div>
       </div>
@@ -916,7 +931,7 @@ export function AdminPortal({
               )}
             </button>
             <div className="hidden sm:block">
-              <PWAInstallButton variant="compact" label="Install Shortcut" />
+              <PWAInstallButton variant="compact" label="Install Admin App" />
             </div>
             <button
               type="button"
@@ -930,20 +945,19 @@ export function AdminPortal({
             <button
               type="button"
               onClick={() => void handleLogout()}
-              className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-red-500/40 hover:text-red-400"
+              className="hidden min-h-[36px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-red-500/40 hover:text-red-400 sm:inline-flex"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Lock &amp; Logout</span>
-              <span className="sm:hidden">Logout</span>
+              <span>Lock &amp; Logout</span>
             </button>
           </div>
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-7xl flex-col gap-8 px-6 py-8 lg:flex-row">
-        {/* Sidebar Tabs */}
-        <aside className="lg:w-56 lg:shrink-0">
-          <nav className="flex flex-wrap gap-1.5 lg:flex-col" aria-label="Admin sections">
+      <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 pb-28 sm:px-6 lg:flex-row lg:gap-8 lg:py-8 lg:pb-8">
+        {/* Desktop Sidebar Tabs */}
+        <aside className="hidden lg:block lg:w-56 lg:shrink-0">
+          <nav className="flex flex-col gap-1.5" aria-label="Admin sections">
             {TABS.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
@@ -978,6 +992,9 @@ export function AdminPortal({
 
         {/* Main Panel */}
         <main className="min-w-0 flex-1 space-y-6">
+          <div className="sm:hidden">
+            <PWAInstallButton variant="button" label="Install Admin App on Phone" />
+          </div>
           {liveAlert && (
             <div
               role="alert"
@@ -989,11 +1006,11 @@ export function AdminPortal({
                 </span>
                 <div>
                   <p className="text-sm font-semibold text-white">
-                    New customer request from {liveAlert.name}
+                    New order from {liveAlert.name}
                     {liveAlert.businessName ? ` (${liveAlert.businessName})` : ''}
                   </p>
                   <p className="text-xs text-emerald-200/90">
-                    Interested in: {liveAlert.service}
+                    Ordered: {liveAlert.service}
                   </p>
                 </div>
               </div>
@@ -1007,7 +1024,7 @@ export function AdminPortal({
                   }}
                   className="btn-emerald-interactive cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-semibold"
                 >
-                  View Request
+                  View Order
                 </button>
                 <button
                   type="button"
@@ -1512,10 +1529,10 @@ export function AdminPortal({
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="font-display text-2xl font-semibold text-white">
-                    Customer Enquiries
+                    Customer Orders
                   </h2>
                   <p className="mt-1 text-sm text-zinc-400">
-                    Review incoming briefs and track completed projects.
+                    Review incoming orders and track completed projects.
                   </p>
                 </div>
                 <div className="flex gap-1 rounded-lg border border-white/10 bg-[#0b0b10] p-1">
@@ -1761,6 +1778,131 @@ export function AdminPortal({
           )}
         </main>
       </div>
+
+      {/* Offline Status Pill */}
+      {!isOnline && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-4 z-40 flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-950/90 px-3.5 py-1.5 text-xs font-medium text-amber-100 shadow-lg backdrop-blur-md lg:bottom-5"
+        >
+          <span className="h-2 w-2 rounded-full bg-amber-400" aria-hidden="true" />
+          Offline — reconnect to receive live order alerts.
+        </div>
+      )}
+
+      {/* Mobile App More Drawer */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 flex items-end bg-black/70 backdrop-blur-sm lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div
+            className="w-full rounded-t-3xl border-t border-white/15 bg-[#090d1f] p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <p className="font-display text-base font-semibold text-white">More Controls</p>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close menu"
+                className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {MOBILE_MORE_TABS.map((id) => {
+                const tab = TABS.find((t) => t.id === id);
+                if (!tab) return null;
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(tab.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`flex min-h-[48px] cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 text-left text-sm font-medium transition-colors ${
+                      active
+                        ? 'border-blue-500/60 bg-blue-600/25 text-white'
+                        : 'border-white/10 bg-white/[0.04] text-zinc-200 hover:bg-white/10'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden="true" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                void handleLogout();
+              }}
+              className="mt-4 flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-rose-500/35 bg-rose-950/35 text-sm font-semibold text-rose-200"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              <span>Lock &amp; Logout</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile App Bottom Navigation Bar */}
+      <nav
+        aria-label="Mobile admin navigation"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-white/12 bg-[#070b1d]/95 backdrop-blur-xl lg:hidden"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        <div className="grid grid-cols-5">
+          {MOBILE_PRIMARY_TABS.map((id) => {
+            const tab = TABS.find((t) => t.id === id);
+            if (!tab) return null;
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setMobileMenuOpen(false);
+                  if (tab.id === 'inquiries') setLiveAlert(null);
+                }}
+                className={`relative flex min-h-[60px] cursor-pointer flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium transition-colors ${
+                  active ? 'text-cyan-300' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <span className="relative">
+                  <Icon className="h-5 w-5" aria-hidden="true" />
+                  {tab.id === 'inquiries' && pendingCount > 0 && (
+                    <span className="absolute -right-2 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold leading-none text-white tabular-nums">
+                      {pendingCount > 99 ? '99+' : pendingCount}
+                    </span>
+                  )}
+                </span>
+                <span className="truncate">{tab.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((open) => !open)}
+            className={`flex min-h-[60px] cursor-pointer flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium transition-colors ${
+              mobileMenuOpen || MOBILE_MORE_TABS.includes(activeTab)
+                ? 'text-cyan-300'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+            <span>More</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }

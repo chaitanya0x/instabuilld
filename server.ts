@@ -37,11 +37,49 @@ async function startServer() {
     next();
   });
 
+  app.get('/admin-manifest.webmanifest', (_req, res, next) => {
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    const manifestPath = isProd
+      ? path.resolve(process.cwd(), 'dist', 'admin-manifest.webmanifest')
+      : path.resolve(process.cwd(), 'public', 'admin-manifest.webmanifest');
+    if (fs.existsSync(manifestPath)) {
+      res.sendFile(manifestPath);
+      return;
+    }
+    next();
+  });
+
+  const applyAdminHtmlMeta = (html: string): string =>
+    html
+      .replace(
+        'href="/manifest.webmanifest"',
+        'href="/admin-manifest.webmanifest"',
+      )
+      .replace(
+        '<meta name="apple-mobile-web-app-title" content="InstantCuts" />',
+        '<meta name="apple-mobile-web-app-title" content="IC Admin" />',
+      )
+      .replace(
+        '<title>Instant Cuts — Cinematic Reels &amp; Business Websites</title>',
+        '<title>Instant Cuts Admin</title>',
+      );
+
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
+    });
+    app.get(['/admin', '/admin/*'], async (req, res, next) => {
+      try {
+        const rawHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.end(applyAdminHtmlMeta(transformed));
+      } catch (err) {
+        next(err);
+      }
     });
     app.use(vite.middlewares);
   } else {
@@ -52,7 +90,14 @@ async function startServer() {
         res.status(404).json({ error: 'API route not found.' });
         return;
       }
-      res.sendFile(path.join(distDir, 'index.html'));
+      const indexHtmlPath = path.join(distDir, 'index.html');
+      if (req.path === '/admin' || req.path.startsWith('/admin/')) {
+        const html = fs.readFileSync(indexHtmlPath, 'utf8');
+        res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.end(applyAdminHtmlMeta(html));
+        return;
+      }
+      res.sendFile(indexHtmlPath);
     });
   }
 

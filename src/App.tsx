@@ -77,6 +77,21 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
+  useEffect(() => {
+    const adminRoute = isAdminPath(pathname);
+    const manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (manifestLink) {
+      manifestLink.href = adminRoute ? '/admin-manifest.webmanifest' : '/manifest.webmanifest';
+    }
+    const appleTitle = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
+    if (appleTitle) {
+      appleTitle.content = adminRoute ? 'IC Admin' : 'InstantCuts';
+    }
+    if (adminRoute) {
+      document.title = 'Instant Cuts Admin';
+    }
+  }, [pathname]);
+
   const refreshSiteData = useCallback(async () => {
     try {
       const res = await fetch('/api/site', { cache: 'no-store' });
